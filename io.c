@@ -2,6 +2,16 @@
  * io.c
  * -----------------------------------------------------------------------------
  * File I/O implementations.
+ *
+ * The CSV loader is deliberately paranoid:
+ *   - missing file            -> clean error, returns NULL
+ *   - empty file              -> clean error, returns NULL
+ *   - header only, no data    -> clean error, returns NULL
+ *   - malformed data rows     -> warning, row skipped, parsing continues
+ *   - allocation failure      -> clean error, frees file handle
+ *
+ * These behaviours are documented in the logbook and exercised by the
+ * test inputs listed in the testing-strategy section.
  */
 
 #include "io.h"
@@ -11,10 +21,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <dirent.h>
 
+/* 512 bytes covers any sensibly formatted row of 8 doubles and a newline. */
 #define LINE_BUF_SIZE 512
+
+/* How many "top by magnitude" samples to list per phase in the report. */
 #define TOP_SAMPLES_LISTED 5
 
+/* -------------------------------------------------------------------------
+ * Pass 1 of the CSV loader: count non-blank data rows (skips header).
+ * Rewinds the file pointer before returning so pass 2 can start at the top.
+ * ------------------------------------------------------------------------- */
 static size_t count_data_rows(FILE *f)
 {
     char buf[LINE_BUF_SIZE];
@@ -23,8 +41,9 @@ static size_t count_data_rows(FILE *f)
 
     while (fgets(buf, sizeof(buf), f)) {
         ++line_number;
-        if (line_number == 1) continue;
+        if (line_number == 1) continue;  /* skip CSV header */
 
+        /* Consider the line blank if it contains only whitespace. */
         int blank = 1;
         for (const char *c = buf; *c != '\0'; ++c) {
             if (*c != '\n' && *c != '\r' && *c != ' ' && *c != '\t') {
@@ -68,6 +87,7 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
 
     char buf[LINE_BUF_SIZE];
 
+    /* Discard header row. */
     if (fgets(buf, sizeof(buf), f) == NULL) {
         fprintf(stderr, "Error: unable to read header from '%s'\n", path);
         free(samples);
@@ -75,9 +95,11 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
         return NULL;
     }
 
+    /* Pass 2: parse data rows. Pointer arithmetic: advance `dst` through
+     * the allocated buffer without using an index. */
     WaveformSample *dst = samples;
     WaveformSample *end = samples + n;
-    int line_number = 1;
+    int line_number = 1;   /* line 1 was the header we just skipped */
     size_t good = 0;
 
     while (dst < end && fgets(buf, sizeof(buf), f)) {
@@ -117,6 +139,10 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
     return samples;
 }
 
+/* -------------------------------------------------------------------------
+ * Format the uint8_t status flags as an 8-bit binary string (MSB first)
+ * into the caller-provided buffer. buf must hold at least 9 bytes.
+ * ------------------------------------------------------------------------- */
 static void format_flags_binary(uint8_t flags, char *buf)
 {
     for (int bit = 7; bit >= 0; --bit) {
@@ -125,6 +151,9 @@ static void format_flags_binary(uint8_t flags, char *buf)
     buf[8] = '\0';
 }
 
+/* -------------------------------------------------------------------------
+ * Render one phase's analysis into the already-open report file.
+ * ------------------------------------------------------------------------- */
 static void write_phase_section(FILE *f,
                                 const char          *label,
                                 const PhaseAnalysis *a,
@@ -157,7 +186,9 @@ static void write_phase_section(FILE *f,
     if (a->status_flags & FLAG_DC_OFFSET)
         fprintf(f, "      [!] bit 2 set - SIGNIFICANT DC OFFSET\n");
 
-    /* Distinction extension: top N samples by magnitude. */
+    /* Distinction-level extension: top N samples by magnitude, via our
+     * pointer-based insertion sort. We extract the column first so we do
+     * not disturb the caller's sample buffer. */
     double *vs = extract_phase_voltages(samples, n, phase);
     if (vs != NULL) {
         sort_voltages_by_magnitude(vs, n);
@@ -214,6 +245,7 @@ int write_report(const char         *path,
     write_phase_section(f, "PHASE B", phase_b, samples, n, PHASE_B);
     write_phase_section(f, "PHASE C", phase_c, samples, n, PHASE_C);
 
+    /* ---------------- Summary section ---------------- */
     fprintf(f, "--- Summary ------------------------------------------------\n\n");
 
     size_t total_clipping = phase_a->clipping_count
@@ -265,6 +297,73 @@ int process_file(const char *input_path, const char *output_path)
 
     int rc = write_report(output_path, input_path, samples, n, &a, &b, &c);
 
-    free(samples);
+    free(samples);   /* single point of release; paired with malloc in load_csv */
     return rc;
+}
+
+/* Case-insensitive ".csv" suffix test. */
+static int has_csv_extension(const char *name)
+{
+    size_t len = strlen(name);
+    if (len < 4) return 0;
+    const char *ext = name + len - 4;
+    return (ext[0] == '.')
+        && (ext[1] == 'c' || ext[1] == 'C')
+        && (ext[2] == 's' || ext[2] == 'S')
+        && (ext[3] == 'v' || ext[3] == 'V');
+}
+
+int process_directory(const char *dir_path)
+{
+    if (dir_path == NULL) {
+        fprintf(stderr, "process_directory: null path\n");
+        return 1;
+    }
+
+    DIR *d = opendir(dir_path);
+    if (d == NULL) {
+        fprintf(stderr, "Error: cannot open directory '%s'\n", dir_path);
+        return 1;
+    }
+
+    int  overall   = 0;
+    int  processed = 0;
+    size_t dlen    = strlen(dir_path);
+    struct dirent *entry;
+
+    while ((entry = readdir(d)) != NULL) {
+        if (!has_csv_extension(entry->d_name)) continue;
+
+        size_t nlen = strlen(entry->d_name);
+
+        /* +2: '/' separator and null terminator. */
+        char *input_path = (char *)malloc(dlen + nlen + 2);
+        if (input_path == NULL) { overall = 1; continue; }
+        sprintf(input_path, "%s/%s", dir_path, entry->d_name);
+
+        /* Output: replace ".csv" with "_results.txt".
+         * +16 covers "_results.txt\0" with room to spare. */
+        char *output_path = (char *)malloc(dlen + nlen + 16);
+        if (output_path == NULL) { free(input_path); overall = 1; continue; }
+
+        /* nlen >= 4 because has_csv_extension returned true. */
+        size_t base_len = nlen - 4;
+        /* Write "dir/base_results.txt". */
+        sprintf(output_path, "%s/%.*s_results.txt",
+                dir_path, (int)base_len, entry->d_name);
+
+        printf("Processing: %s\n", input_path);
+        printf("   -> %s\n", output_path);
+
+        int rc = process_file(input_path, output_path);
+        if (rc != 0) overall = rc;
+        else ++processed;
+
+        free(input_path);
+        free(output_path);
+    }
+
+    closedir(d);
+    printf("\nBatch complete: %d file(s) processed successfully.\n", processed);
+    return overall;
 }
