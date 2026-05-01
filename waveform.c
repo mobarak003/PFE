@@ -156,21 +156,21 @@ double *extract_phase_voltages(const WaveformSample *samples, size_t n, PhaseId 
     return out;
 }
 
-/* Insertion sort, descending. Pointer-arithmetic walk, no array indexing.
- *
- * NOTE: the brief asks for "top samples by magnitude". This first cut
- * sorts by the raw signed value, which is wrong - a +200 sample will be
- * placed ahead of a -300 sample. To be fixed in the next iteration. */
+/* In-place insertion sort, descending by absolute value, written entirely
+ * with pointer arithmetic (no array indexing). qsort is not permitted for
+ * this extension. */
 void sort_voltages_by_magnitude(double *values, size_t n)
 {
     if (values == NULL || n < 2) return;
 
     double *end = values + n;
     for (double *i = values + 1; i < end; ++i) {
-        double key = *i;
+        double key     = *i;
+        double key_mag = fabs(key);
 
+        /* Shift elements with smaller magnitude one slot right. */
         double *j = i;
-        while (j > values && *(j - 1) < key) {
+        while (j > values && fabs(*(j - 1)) < key_mag) {
             *j = *(j - 1);
             --j;
         }
