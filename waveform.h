@@ -10,9 +10,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ------------------------------------------------------------------------- */
-/* Power-quality constants                                                   */
-/* ------------------------------------------------------------------------- */
 #define NOMINAL_RMS_VOLTAGE    230.0
 #define RMS_TOLERANCE_PERCENT   10.0
 #define CLIPPING_THRESHOLD     324.9
@@ -47,17 +44,16 @@ typedef struct {
     int     in_tolerance;
 } PhaseAnalysis;
 
-/* ------------------------------------------------------------------------- */
-/* Core analysis - primitives                                                */
-/* ------------------------------------------------------------------------- */
+double  compute_rms          (const WaveformSample *samples, size_t n, PhaseId phase);
+double  compute_peak_to_peak (const WaveformSample *samples, size_t n, PhaseId phase);
+double  compute_dc_offset    (const WaveformSample *samples, size_t n, PhaseId phase);
+double  compute_variance     (const WaveformSample *samples, size_t n, PhaseId phase);
+double  compute_std_dev      (const WaveformSample *samples, size_t n, PhaseId phase);
+size_t  count_clipping       (const WaveformSample *samples, size_t n, PhaseId phase);
 
-double compute_rms          (const WaveformSample *samples, size_t n, PhaseId phase);
-double compute_peak_to_peak (const WaveformSample *samples, size_t n, PhaseId phase);
-double compute_dc_offset    (const WaveformSample *samples, size_t n, PhaseId phase);
-double compute_variance     (const WaveformSample *samples, size_t n, PhaseId phase);
-double compute_std_dev      (const WaveformSample *samples, size_t n, PhaseId phase);
+void    get_min_max          (const WaveformSample *samples, size_t n, PhaseId phase,
+                              double *out_min, double *out_max);
 
-void   get_min_max          (const WaveformSample *samples, size_t n, PhaseId phase,
-                             double *out_min, double *out_max);
+int     check_tolerance      (double rms);
 
 #endif /* WAVEFORM_H */

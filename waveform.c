@@ -72,16 +72,6 @@ double compute_peak_to_peak(const WaveformSample *samples, size_t n, PhaseId pha
     return vmax - vmin;
 }
 
-/* Population variance, two-pass algorithm:
- *
- *   mean = (1/n) * sum(v)
- *   var  = (1/n) * sum( (v - mean)^2 )
- *
- * Two passes are used intentionally. The single-pass "sum of squares
- * minus square of sum" formulation is numerically unstable when the
- * mean is large relative to the spread (catastrophic cancellation).
- * Mains voltages swing to +/- 325 V around an RMS of 230 V, so the
- * single-pass form gives garbage variance for clean sine inputs. */
 double compute_variance(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     if (samples == NULL || n == 0) return 0.0;
@@ -100,4 +90,30 @@ double compute_variance(const WaveformSample *samples, size_t n, PhaseId phase)
 double compute_std_dev(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     return sqrt(compute_variance(samples, n, phase));
+}
+
+/* Count samples whose absolute voltage meets or exceeds the clipping
+ * threshold. Comparison uses >= (not >) because the sensor saturates
+ * AT the threshold, not above it. */
+size_t count_clipping(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    if (samples == NULL || n == 0) return 0;
+
+    size_t count = 0;
+    const WaveformSample *end = samples + n;
+    for (const WaveformSample *p = samples; p < end; ++p) {
+        if (fabs(sample_voltage(p, phase)) >= CLIPPING_THRESHOLD) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* Tolerance check: RMS must lie within NOMINAL +/- RMS_TOLERANCE_PERCENT %. */
+int check_tolerance(double rms)
+{
+    double margin = NOMINAL_RMS_VOLTAGE * (RMS_TOLERANCE_PERCENT / 100.0);
+    double lower  = NOMINAL_RMS_VOLTAGE - margin;
+    double upper  = NOMINAL_RMS_VOLTAGE + margin;
+    return (rms >= lower && rms <= upper) ? 1 : 0;
 }
