@@ -56,4 +56,6 @@ void    get_min_max          (const WaveformSample *samples, size_t n, PhaseId p
 
 int     check_tolerance      (double rms);
 
+PhaseAnalysis analyse_phase  (const WaveformSample *samples, size_t n, PhaseId phase);
+
 #endif /* WAVEFORM_H */

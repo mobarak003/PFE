@@ -1,19 +1,56 @@
 /*
  * io.c
  * -----------------------------------------------------------------------------
- * Initial CSV loader.
+ * File I/O implementations.
+ *
+ * The CSV loader is deliberately paranoid:
+ *   - missing file            -> clean error, returns NULL
+ *   - empty file              -> clean error, returns NULL
+ *   - header only, no data    -> clean error, returns NULL
+ *   - malformed data rows     -> warning, row skipped, parsing continues
+ *   - allocation failure      -> clean error, frees file handle
  */
 
 #include "io.h"
+#include "waveform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+/* 512 bytes covers any sensibly formatted row of 8 doubles and a newline. */
 #define LINE_BUF_SIZE 512
+
+/* Pass 1 of the CSV loader: count non-blank data rows (skips header). */
+static size_t count_data_rows(FILE *f)
+{
+    char buf[LINE_BUF_SIZE];
+    size_t count = 0;
+    int line_number = 0;
+
+    while (fgets(buf, sizeof(buf), f)) {
+        ++line_number;
+        if (line_number == 1) continue;  /* skip CSV header */
+
+        int blank = 1;
+        for (const char *c = buf; *c != '\0'; ++c) {
+            if (*c != '\n' && *c != '\r' && *c != ' ' && *c != '\t') {
+                blank = 0;
+                break;
+            }
+        }
+        if (!blank) ++count;
+    }
+    rewind(f);
+    return count;
+}
 
 WaveformSample *load_csv(const char *path, size_t *out_count)
 {
-    if (path == NULL || out_count == NULL) return NULL;
+    if (path == NULL || out_count == NULL) {
+        fprintf(stderr, "load_csv: invalid arguments\n");
+        return NULL;
+    }
     *out_count = 0;
 
     FILE *f = fopen(path, "r");
@@ -22,37 +59,155 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
         return NULL;
     }
 
-    WaveformSample *samples = (WaveformSample *)malloc(MAX_SAMPLES * sizeof(WaveformSample));
+    size_t n = count_data_rows(f);
+    if (n == 0) {
+        fprintf(stderr, "Error: file '%s' contains no data rows\n", path);
+        fclose(f);
+        return NULL;
+    }
+
+    WaveformSample *samples = (WaveformSample *)malloc(n * sizeof(WaveformSample));
     if (samples == NULL) {
+        fprintf(stderr, "Error: out of memory (tried to allocate %zu samples)\n", n);
         fclose(f);
         return NULL;
     }
 
     char buf[LINE_BUF_SIZE];
-    size_t i = 0;
 
-    /* Discard the CSV header row before parsing data. */
     if (fgets(buf, sizeof(buf), f) == NULL) {
+        fprintf(stderr, "Error: unable to read header from '%s'\n", path);
         free(samples);
         fclose(f);
         return NULL;
     }
 
-    while (i < MAX_SAMPLES && fgets(buf, sizeof(buf), f)) {
-        WaveformSample *s = samples + i;
+    WaveformSample *dst = samples;
+    WaveformSample *end = samples + n;
+    int line_number = 1;
+    size_t good = 0;
+
+    while (dst < end && fgets(buf, sizeof(buf), f)) {
+        ++line_number;
+
         int parsed = sscanf(buf, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf",
-                            &s->timestamp,
-                            &s->phase_A_voltage,
-                            &s->phase_B_voltage,
-                            &s->phase_C_voltage,
-                            &s->line_current,
-                            &s->frequency,
-                            &s->power_factor,
-                            &s->thd_percent);
-        if (parsed == 8) ++i;
+                            &dst->timestamp,
+                            &dst->phase_A_voltage,
+                            &dst->phase_B_voltage,
+                            &dst->phase_C_voltage,
+                            &dst->line_current,
+                            &dst->frequency,
+                            &dst->power_factor,
+                            &dst->thd_percent);
+
+        if (parsed == 8) {
+            ++dst;
+            ++good;
+        } else if (parsed <= 0) {
+            /* Blank line or unparseable - ignore quietly. */
+        } else {
+            fprintf(stderr,
+                    "Warning: malformed row at line %d in '%s' (got %d/8 fields), skipping\n",
+                    line_number, path, parsed);
+        }
     }
 
     fclose(f);
-    *out_count = i;
+
+    if (good == 0) {
+        fprintf(stderr, "Error: no valid rows parsed from '%s'\n", path);
+        free(samples);
+        return NULL;
+    }
+
+    *out_count = good;
     return samples;
+}
+
+static void write_phase_section(FILE *f, const char *label, const PhaseAnalysis *a)
+{
+    fprintf(f, "  %s\n", label);
+    fprintf(f, "    RMS voltage ............... %10.4f V   (nominal %.1f)\n",
+            a->rms, NOMINAL_RMS_VOLTAGE);
+    fprintf(f, "    Peak-to-peak amplitude .... %10.4f V\n", a->peak_to_peak);
+    fprintf(f, "    Minimum voltage ........... %10.4f V\n", a->min_voltage);
+    fprintf(f, "    Maximum voltage ........... %10.4f V\n", a->max_voltage);
+    fprintf(f, "    DC offset (mean) .......... %10.6f V\n", a->dc_offset);
+    fprintf(f, "    Variance .................. %10.4f V^2\n", a->variance);
+    fprintf(f, "    Standard deviation ........ %10.4f V\n", a->std_dev);
+    fprintf(f, "    Clipping events (|v|>=%.1f V) %6zu samples\n",
+            CLIPPING_THRESHOLD, a->clipping_count);
+    fprintf(f, "    Within +/- %.0f %% of %.0f V .. %s\n",
+            RMS_TOLERANCE_PERCENT, NOMINAL_RMS_VOLTAGE,
+            a->in_tolerance ? "YES" : "NO");
+    fprintf(f, "\n");
+}
+
+int write_report(const char         *path,
+                 const char         *source_filename,
+                 const WaveformSample *samples,
+                 size_t              n,
+                 const PhaseAnalysis *phase_a,
+                 const PhaseAnalysis *phase_b,
+                 const PhaseAnalysis *phase_c)
+{
+    if (path == NULL || samples == NULL ||
+        phase_a == NULL || phase_b == NULL || phase_c == NULL) {
+        fprintf(stderr, "write_report: invalid arguments\n");
+        return 1;
+    }
+
+    FILE *f = fopen(path, "w");
+    if (f == NULL) {
+        fprintf(stderr, "Error: cannot write to '%s'\n", path);
+        return 1;
+    }
+
+    fprintf(f, "============================================================\n");
+    fprintf(f, "   POWER QUALITY WAVEFORM ANALYSER  -  RESULTS REPORT\n");
+    fprintf(f, "============================================================\n\n");
+    fprintf(f, "Source file     : %s\n",
+            source_filename ? source_filename : "(unknown)");
+    fprintf(f, "Samples analysed: %zu\n", n);
+    if (n >= 2) {
+        double dt = samples[1].timestamp - samples[0].timestamp;
+        fprintf(f, "Time window     : %.6f s to %.6f s  (span %.4f ms)\n",
+                samples[0].timestamp, samples[n - 1].timestamp,
+                1000.0 * (samples[n - 1].timestamp - samples[0].timestamp));
+        if (dt > 0.0) {
+            fprintf(f, "Sample rate     : %.1f Hz  (step %.4f ms)\n",
+                    1.0 / dt, dt * 1000.0);
+        }
+    }
+    fprintf(f, "\n--- Per-phase analysis -------------------------------------\n\n");
+
+    write_phase_section(f, "PHASE A", phase_a);
+    write_phase_section(f, "PHASE B", phase_b);
+    write_phase_section(f, "PHASE C", phase_c);
+
+    fprintf(f, "============================================================\n");
+
+    fclose(f);
+    return 0;
+}
+
+int process_file(const char *input_path, const char *output_path)
+{
+    if (input_path == NULL || output_path == NULL) {
+        fprintf(stderr, "process_file: invalid arguments\n");
+        return 1;
+    }
+
+    size_t n = 0;
+    WaveformSample *samples = load_csv(input_path, &n);
+    if (samples == NULL) return 1;
+
+    PhaseAnalysis a = analyse_phase(samples, n, PHASE_A);
+    PhaseAnalysis b = analyse_phase(samples, n, PHASE_B);
+    PhaseAnalysis c = analyse_phase(samples, n, PHASE_C);
+
+    int rc = write_report(output_path, input_path, samples, n, &a, &b, &c);
+
+    free(samples);
+    return rc;
 }

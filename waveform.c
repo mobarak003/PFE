@@ -92,9 +92,6 @@ double compute_std_dev(const WaveformSample *samples, size_t n, PhaseId phase)
     return sqrt(compute_variance(samples, n, phase));
 }
 
-/* Count samples whose absolute voltage meets or exceeds the clipping
- * threshold. Comparison uses >= (not >) because the sensor saturates
- * AT the threshold, not above it. */
 size_t count_clipping(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     if (samples == NULL || n == 0) return 0;
@@ -109,11 +106,26 @@ size_t count_clipping(const WaveformSample *samples, size_t n, PhaseId phase)
     return count;
 }
 
-/* Tolerance check: RMS must lie within NOMINAL +/- RMS_TOLERANCE_PERCENT %. */
 int check_tolerance(double rms)
 {
     double margin = NOMINAL_RMS_VOLTAGE * (RMS_TOLERANCE_PERCENT / 100.0);
     double lower  = NOMINAL_RMS_VOLTAGE - margin;
     double upper  = NOMINAL_RMS_VOLTAGE + margin;
     return (rms >= lower && rms <= upper) ? 1 : 0;
+}
+
+/* Top-level convenience: run every metric for one phase and return a
+ * populated PhaseAnalysis by value. */
+PhaseAnalysis analyse_phase(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    PhaseAnalysis a;
+    a.rms          = compute_rms(samples, n, phase);
+    a.peak_to_peak = compute_peak_to_peak(samples, n, phase);
+    a.dc_offset    = compute_dc_offset(samples, n, phase);
+    a.variance     = compute_variance(samples, n, phase);
+    a.std_dev      = sqrt(a.variance);
+    get_min_max(samples, n, phase, &a.min_voltage, &a.max_voltage);
+    a.clipping_count = count_clipping(samples, n, phase);
+    a.in_tolerance   = check_tolerance(a.rms);
+    return a;
 }
