@@ -2,13 +2,6 @@
  * io.c
  * -----------------------------------------------------------------------------
  * File I/O implementations.
- *
- * The CSV loader is deliberately paranoid:
- *   - missing file            -> clean error, returns NULL
- *   - empty file              -> clean error, returns NULL
- *   - header only, no data    -> clean error, returns NULL
- *   - malformed data rows     -> warning, row skipped, parsing continues
- *   - allocation failure      -> clean error, frees file handle
  */
 
 #include "io.h"
@@ -18,10 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* 512 bytes covers any sensibly formatted row of 8 doubles and a newline. */
 #define LINE_BUF_SIZE 512
 
-/* Pass 1 of the CSV loader: count non-blank data rows (skips header). */
 static size_t count_data_rows(FILE *f)
 {
     char buf[LINE_BUF_SIZE];
@@ -30,7 +21,7 @@ static size_t count_data_rows(FILE *f)
 
     while (fgets(buf, sizeof(buf), f)) {
         ++line_number;
-        if (line_number == 1) continue;  /* skip CSV header */
+        if (line_number == 1) continue;
 
         int blank = 1;
         for (const char *c = buf; *c != '\0'; ++c) {
@@ -124,6 +115,15 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
     return samples;
 }
 
+/* Format the uint8_t status flags as an 8-bit binary string (MSB first). */
+static void format_flags_binary(uint8_t flags, char *buf)
+{
+    for (int bit = 7; bit >= 0; --bit) {
+        buf[7 - bit] = ((flags >> bit) & 1u) ? '1' : '0';
+    }
+    buf[8] = '\0';
+}
+
 static void write_phase_section(FILE *f, const char *label, const PhaseAnalysis *a)
 {
     fprintf(f, "  %s\n", label);
@@ -140,6 +140,17 @@ static void write_phase_section(FILE *f, const char *label, const PhaseAnalysis 
     fprintf(f, "    Within +/- %.0f %% of %.0f V .. %s\n",
             RMS_TOLERANCE_PERCENT, NOMINAL_RMS_VOLTAGE,
             a->in_tolerance ? "YES" : "NO");
+
+    char bits[9];
+    format_flags_binary(a->status_flags, bits);
+    fprintf(f, "    Status flags (bits 7..0) .. 0b%s   (0x%02X)\n", bits, a->status_flags);
+    if (a->status_flags & FLAG_CLIPPING)
+        fprintf(f, "      [!] bit 0 set - CLIPPING detected\n");
+    if (a->status_flags & FLAG_OUT_OF_TOLERANCE)
+        fprintf(f, "      [!] bit 1 set - OUT OF TOLERANCE\n");
+    if (a->status_flags & FLAG_DC_OFFSET)
+        fprintf(f, "      [!] bit 2 set - SIGNIFICANT DC OFFSET\n");
+
     fprintf(f, "\n");
 }
 
@@ -185,7 +196,36 @@ int write_report(const char         *path,
     write_phase_section(f, "PHASE B", phase_b);
     write_phase_section(f, "PHASE C", phase_c);
 
-    fprintf(f, "============================================================\n");
+    /* ---------------- Summary section ---------------- */
+    fprintf(f, "--- Summary ------------------------------------------------\n\n");
+
+    size_t total_clipping = phase_a->clipping_count
+                          + phase_b->clipping_count
+                          + phase_c->clipping_count;
+    int all_in_tol = phase_a->in_tolerance
+                   && phase_b->in_tolerance
+                   && phase_c->in_tolerance;
+    uint8_t combined = phase_a->status_flags
+                     | phase_b->status_flags
+                     | phase_c->status_flags;
+
+    fprintf(f, "  Total clipping events across all phases: %zu\n", total_clipping);
+    fprintf(f, "  All phases within +/- %.0f %% tolerance : %s\n",
+            RMS_TOLERANCE_PERCENT, all_in_tol ? "YES" : "NO");
+    fprintf(f, "  Combined status flags (A|B|C)          : 0x%02X\n", combined);
+
+    fprintf(f, "\n  VERDICT: ");
+    if (combined == 0) {
+        fprintf(f, "OK - all metrics within acceptable range.\n");
+    } else if (combined & FLAG_CLIPPING) {
+        fprintf(f, "ANOMALY - clipping detected; waveform is saturating the sensor.\n");
+    } else if (combined & FLAG_OUT_OF_TOLERANCE) {
+        fprintf(f, "OUT OF TOLERANCE - one or more phases outside +/- %.0f %%.\n",
+                RMS_TOLERANCE_PERCENT);
+    } else {
+        fprintf(f, "REVIEW - non-critical status flag(s) set.\n");
+    }
+    fprintf(f, "\n============================================================\n");
 
     fclose(f);
     return 0;

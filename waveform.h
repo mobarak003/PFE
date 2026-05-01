@@ -15,6 +15,18 @@
 #define CLIPPING_THRESHOLD     324.9
 #define DC_OFFSET_THRESHOLD      1.0
 
+/* ------------------------------------------------------------------------- */
+/* Bitwise status flags (packed into PhaseAnalysis.status_flags, a uint8_t)  */
+/*                                                                           */
+/*   bit 0 - clipping detected on this phase                                 */
+/*   bit 1 - RMS outside +/- 10 % tolerance                                  */
+/*   bit 2 - significant DC offset present                                   */
+/*   bits 3..7 - reserved for future use                                     */
+/* ------------------------------------------------------------------------- */
+#define FLAG_CLIPPING          0x01u
+#define FLAG_OUT_OF_TOLERANCE  0x02u
+#define FLAG_DC_OFFSET         0x04u
+
 typedef struct {
     double timestamp;
     double phase_A_voltage;
@@ -42,6 +54,7 @@ typedef struct {
     double  max_voltage;
     size_t  clipping_count;
     int     in_tolerance;
+    uint8_t status_flags;       /* bitwise combination of FLAG_* macros      */
 } PhaseAnalysis;
 
 double  compute_rms          (const WaveformSample *samples, size_t n, PhaseId phase);
@@ -55,6 +68,8 @@ void    get_min_max          (const WaveformSample *samples, size_t n, PhaseId p
                               double *out_min, double *out_max);
 
 int     check_tolerance      (double rms);
+
+uint8_t compute_status_flags (const PhaseAnalysis *analysis);
 
 PhaseAnalysis analyse_phase  (const WaveformSample *samples, size_t n, PhaseId phase);
 

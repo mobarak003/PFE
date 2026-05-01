@@ -114,8 +114,18 @@ int check_tolerance(double rms)
     return (rms >= lower && rms <= upper) ? 1 : 0;
 }
 
-/* Top-level convenience: run every metric for one phase and return a
- * populated PhaseAnalysis by value. */
+/* Pack the analysis into a bitwise status word. Each concern gets one
+ * bit so the phase's overall state can be tested with a single &. */
+uint8_t compute_status_flags(const PhaseAnalysis *a)
+{
+    if (a == NULL) return 0;
+    uint8_t flags = 0;
+    if (a->clipping_count > 0)                    flags |= FLAG_CLIPPING;
+    if (!a->in_tolerance)                         flags |= FLAG_OUT_OF_TOLERANCE;
+    if (fabs(a->dc_offset) > DC_OFFSET_THRESHOLD) flags |= FLAG_DC_OFFSET;
+    return flags;
+}
+
 PhaseAnalysis analyse_phase(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     PhaseAnalysis a;
@@ -127,5 +137,6 @@ PhaseAnalysis analyse_phase(const WaveformSample *samples, size_t n, PhaseId pha
     get_min_max(samples, n, phase, &a.min_voltage, &a.max_voltage);
     a.clipping_count = count_clipping(samples, n, phase);
     a.in_tolerance   = check_tolerance(a.rms);
+    a.status_flags   = compute_status_flags(&a);
     return a;
 }
