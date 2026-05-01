@@ -27,29 +27,23 @@
 /* Data types                                                                */
 /* ------------------------------------------------------------------------- */
 
-/*
- * One row from the CSV. Fields are in the same order as the file header
- * which makes the parser trivial and keeps the struct easy to reason about.
- */
 typedef struct {
-    double timestamp;        /* seconds                                      */
-    double phase_A_voltage;  /* volts                                        */
-    double phase_B_voltage;  /* volts                                        */
-    double phase_C_voltage;  /* volts                                        */
-    double line_current;     /* amperes                                      */
-    double frequency;        /* hertz                                        */
-    double power_factor;     /* dimensionless, 0..1                          */
-    double thd_percent;      /* %                                            */
+    double timestamp;
+    double phase_A_voltage;
+    double phase_B_voltage;
+    double phase_C_voltage;
+    double line_current;
+    double frequency;
+    double power_factor;
+    double thd_percent;
 } WaveformSample;
 
-/* Selector for which phase a function should operate on. */
 typedef enum {
     PHASE_A = 0,
     PHASE_B = 1,
     PHASE_C = 2
 } PhaseId;
 
-/* All metrics for a single phase. (Status flags will be added later.) */
 typedef struct {
     double  rms;
     double  peak_to_peak;
@@ -61,5 +55,11 @@ typedef struct {
     size_t  clipping_count;
     int     in_tolerance;
 } PhaseAnalysis;
+
+/* ------------------------------------------------------------------------- */
+/* Core analysis - primitives                                                */
+/* ------------------------------------------------------------------------- */
+
+double compute_rms(const WaveformSample *samples, size_t n, PhaseId phase);
 
 #endif /* WAVEFORM_H */
