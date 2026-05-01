@@ -1,0 +1,69 @@
+============================================================
+   POWER QUALITY WAVEFORM ANALYSER  -  RESULTS REPORT
+============================================================
+
+Source file     : test_07_neg.csv
+Samples analysed: 2
+Time window     : 0.000000 s to 0.000200 s  (span 0.2000 ms)
+Sample rate     : 5000.0 Hz  (step 0.2000 ms)
+
+--- Per-phase analysis -------------------------------------
+
+  PHASE A
+    RMS voltage ...............   240.4423 V   (nominal 230.0)
+    Peak-to-peak amplitude ....   425.0000 V
+    Minimum voltage ...........  -325.0000 V
+    Maximum voltage ...........   100.0000 V
+    DC offset (mean) .......... -112.500000 V
+    Variance .................. 45156.2500 V^2
+    Standard deviation ........   212.5000 V
+    Clipping events (|v|>=324.9 V)      1 samples
+    Within +/- 10 % of 230 V .. YES
+    Status flags (bits 7..0) .. 0b00000101   (0x05)
+      [!] bit 0 set - CLIPPING detected
+      [!] bit 2 set - SIGNIFICANT DC OFFSET
+    Top 2 samples by magnitude:
+         1.   -325.0000 V   (|v| = 325.0000)
+         2.    100.0000 V   (|v| = 100.0000)
+
+  PHASE B
+    RMS voltage ...............     0.0000 V   (nominal 230.0)
+    Peak-to-peak amplitude ....     0.0000 V
+    Minimum voltage ...........     0.0000 V
+    Maximum voltage ...........     0.0000 V
+    DC offset (mean) ..........   0.000000 V
+    Variance ..................     0.0000 V^2
+    Standard deviation ........     0.0000 V
+    Clipping events (|v|>=324.9 V)      0 samples
+    Within +/- 10 % of 230 V .. NO
+    Status flags (bits 7..0) .. 0b00000010   (0x02)
+      [!] bit 1 set - OUT OF TOLERANCE
+    Top 2 samples by magnitude:
+         1.      0.0000 V   (|v| = 0.0000)
+         2.      0.0000 V   (|v| = 0.0000)
+
+  PHASE C
+    RMS voltage ...............     0.0000 V   (nominal 230.0)
+    Peak-to-peak amplitude ....     0.0000 V
+    Minimum voltage ...........     0.0000 V
+    Maximum voltage ...........     0.0000 V
+    DC offset (mean) ..........   0.000000 V
+    Variance ..................     0.0000 V^2
+    Standard deviation ........     0.0000 V
+    Clipping events (|v|>=324.9 V)      0 samples
+    Within +/- 10 % of 230 V .. NO
+    Status flags (bits 7..0) .. 0b00000010   (0x02)
+      [!] bit 1 set - OUT OF TOLERANCE
+    Top 2 samples by magnitude:
+         1.      0.0000 V   (|v| = 0.0000)
+         2.      0.0000 V   (|v| = 0.0000)
+
+--- Summary ------------------------------------------------
+
+  Total clipping events across all phases: 1
+  All phases within +/- 10 % tolerance : NO
+  Combined status flags (A|B|C)          : 0x07
+
+  VERDICT: ANOMALY - clipping detected; waveform is saturating the sensor.
+
+============================================================

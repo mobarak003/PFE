@@ -1,0 +1,7 @@
+timestamp,phase_A_voltage,phase_B_voltage,phase_C_voltage,line_current,frequency,power_factor,thd_percent
+0.0000,230.0,230.0,230.0,5.0,50.0,0.95,2.0
+0.0002,230.5,230.5,230.5,5.0,50.0,0.95,2.0
+0.0004,truncated,row,here
+0.0006,231.0,231.0,231.0,5.0,50.0,0.95,2.0
+
+0.0010,229.5,229.5,229.5,5.0,50.0,0.95,2.0
