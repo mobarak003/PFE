@@ -8,9 +8,6 @@
 
 #include <math.h>
 
-/* Read the voltage for one phase from a single sample. We cannot offset
- * into the struct with pointer arithmetic - C does not guarantee struct
- * member offsets - so a switch is the safe choice. */
 static double sample_voltage(const WaveformSample *s, PhaseId phase)
 {
     switch (phase) {
@@ -21,7 +18,6 @@ static double sample_voltage(const WaveformSample *s, PhaseId phase)
     return 0.0;
 }
 
-/* RMS = sqrt( (1/n) * sum(v^2) ), pointer-walked. */
 double compute_rms(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     if (samples == NULL || n == 0) return 0.0;
@@ -33,4 +29,47 @@ double compute_rms(const WaveformSample *samples, size_t n, PhaseId phase)
         sum_sq += v * v;
     }
     return sqrt(sum_sq / (double)n);
+}
+
+/* DC offset = arithmetic mean of voltage samples. */
+double compute_dc_offset(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    if (samples == NULL || n == 0) return 0.0;
+
+    double sum = 0.0;
+    const WaveformSample *end = samples + n;
+    for (const WaveformSample *p = samples; p < end; ++p) {
+        sum += sample_voltage(p, phase);
+    }
+    return sum / (double)n;
+}
+
+/* Single-pass min/max via out-parameters. */
+void get_min_max(const WaveformSample *samples, size_t n, PhaseId phase,
+                 double *out_min, double *out_max)
+{
+    if (out_min == NULL || out_max == NULL) return;
+    if (samples == NULL || n == 0) {
+        *out_min = 0.0;
+        *out_max = 0.0;
+        return;
+    }
+
+    double vmin = sample_voltage(samples, phase);
+    double vmax = vmin;
+    const WaveformSample *end = samples + n;
+    for (const WaveformSample *p = samples + 1; p < end; ++p) {
+        double v = sample_voltage(p, phase);
+        if (v < vmin) vmin = v;
+        if (v > vmax) vmax = v;
+    }
+    *out_min = vmin;
+    *out_max = vmax;
+}
+
+double compute_peak_to_peak(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    double vmin = 0.0, vmax = 0.0;
+    get_min_max(samples, n, phase, &vmin, &vmax);
+    return vmax - vmin;
 }

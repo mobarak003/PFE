@@ -2,11 +2,6 @@
  * waveform.h
  * -----------------------------------------------------------------------------
  * Power Quality Waveform Analyser - analysis module header.
- *
- * Declares the data types used throughout the project: the WaveformSample
- * record (one row of the CSV), the PhaseId enum (which phase we are
- * looking at), and the PhaseAnalysis struct (the bundle of metrics
- * produced for a single phase).
  */
 
 #ifndef WAVEFORM_H
@@ -18,10 +13,10 @@
 /* ------------------------------------------------------------------------- */
 /* Power-quality constants                                                   */
 /* ------------------------------------------------------------------------- */
-#define NOMINAL_RMS_VOLTAGE    230.0    /* V, nominal line voltage           */
-#define RMS_TOLERANCE_PERCENT   10.0    /* +/- 10 % of nominal               */
-#define CLIPPING_THRESHOLD     324.9    /* V, sensor hard-limit              */
-#define DC_OFFSET_THRESHOLD      1.0    /* V, |mean| above this is flagged   */
+#define NOMINAL_RMS_VOLTAGE    230.0
+#define RMS_TOLERANCE_PERCENT   10.0
+#define CLIPPING_THRESHOLD     324.9
+#define DC_OFFSET_THRESHOLD      1.0
 
 /* ------------------------------------------------------------------------- */
 /* Data types                                                                */
@@ -60,6 +55,11 @@ typedef struct {
 /* Core analysis - primitives                                                */
 /* ------------------------------------------------------------------------- */
 
-double compute_rms(const WaveformSample *samples, size_t n, PhaseId phase);
+double compute_rms          (const WaveformSample *samples, size_t n, PhaseId phase);
+double compute_peak_to_peak (const WaveformSample *samples, size_t n, PhaseId phase);
+double compute_dc_offset    (const WaveformSample *samples, size_t n, PhaseId phase);
+
+void   get_min_max          (const WaveformSample *samples, size_t n, PhaseId phase,
+                             double *out_min, double *out_max);
 
 #endif /* WAVEFORM_H */

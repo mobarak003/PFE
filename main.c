@@ -1,5 +1,5 @@
 /*
- * main.c — load a CSV and print the RMS for each phase.
+ * main.c — load a CSV and print metrics for phase A.
  */
 
 #include <stdio.h>
@@ -19,10 +19,17 @@ int main(int argc, char *argv[])
     WaveformSample *samples = load_csv(argv[1], &n);
     if (samples == NULL) return 1;
 
-    printf("Loaded %zu samples from %s\n", n, argv[1]);
-    printf("RMS phase A = %.4f V\n", compute_rms(samples, n, PHASE_A));
-    printf("RMS phase B = %.4f V\n", compute_rms(samples, n, PHASE_B));
-    printf("RMS phase C = %.4f V\n", compute_rms(samples, n, PHASE_C));
+    printf("Loaded %zu samples from %s\n\n", n, argv[1]);
+
+    for (PhaseId phase = PHASE_A; phase <= PHASE_C; ++phase) {
+        double vmin = 0.0, vmax = 0.0;
+        get_min_max(samples, n, phase, &vmin, &vmax);
+        printf("Phase %c:\n", 'A' + (int)phase);
+        printf("    RMS       = %.4f V\n", compute_rms(samples, n, phase));
+        printf("    Peak-Peak = %.4f V\n", compute_peak_to_peak(samples, n, phase));
+        printf("    DC offset = %.4f V\n", compute_dc_offset(samples, n, phase));
+        printf("    min, max  = %.4f, %.4f V\n\n", vmin, vmax);
+    }
 
     free(samples);
     return 0;
