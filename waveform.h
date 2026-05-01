@@ -18,10 +18,6 @@
 #define CLIPPING_THRESHOLD     324.9
 #define DC_OFFSET_THRESHOLD      1.0
 
-/* ------------------------------------------------------------------------- */
-/* Data types                                                                */
-/* ------------------------------------------------------------------------- */
-
 typedef struct {
     double timestamp;
     double phase_A_voltage;
@@ -58,6 +54,8 @@ typedef struct {
 double compute_rms          (const WaveformSample *samples, size_t n, PhaseId phase);
 double compute_peak_to_peak (const WaveformSample *samples, size_t n, PhaseId phase);
 double compute_dc_offset    (const WaveformSample *samples, size_t n, PhaseId phase);
+double compute_variance     (const WaveformSample *samples, size_t n, PhaseId phase);
+double compute_std_dev      (const WaveformSample *samples, size_t n, PhaseId phase);
 
 void   get_min_max          (const WaveformSample *samples, size_t n, PhaseId phase,
                              double *out_min, double *out_max);

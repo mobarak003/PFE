@@ -31,7 +31,6 @@ double compute_rms(const WaveformSample *samples, size_t n, PhaseId phase)
     return sqrt(sum_sq / (double)n);
 }
 
-/* DC offset = arithmetic mean of voltage samples. */
 double compute_dc_offset(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     if (samples == NULL || n == 0) return 0.0;
@@ -44,7 +43,6 @@ double compute_dc_offset(const WaveformSample *samples, size_t n, PhaseId phase)
     return sum / (double)n;
 }
 
-/* Single-pass min/max via out-parameters. */
 void get_min_max(const WaveformSample *samples, size_t n, PhaseId phase,
                  double *out_min, double *out_max)
 {
@@ -72,4 +70,27 @@ double compute_peak_to_peak(const WaveformSample *samples, size_t n, PhaseId pha
     double vmin = 0.0, vmax = 0.0;
     get_min_max(samples, n, phase, &vmin, &vmax);
     return vmax - vmin;
+}
+
+/* Population variance, single-pass:
+ *   var = E[X^2] - (E[X])^2 */
+double compute_variance(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    if (samples == NULL || n == 0) return 0.0;
+
+    double sum    = 0.0;
+    double sum_sq = 0.0;
+    const WaveformSample *end = samples + n;
+    for (const WaveformSample *p = samples; p < end; ++p) {
+        double v = sample_voltage(p, phase);
+        sum    += v;
+        sum_sq += v * v;
+    }
+    double mean = sum / (double)n;
+    return (sum_sq / (double)n) - (mean * mean);
+}
+
+double compute_std_dev(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    return sqrt(compute_variance(samples, n, phase));
 }
