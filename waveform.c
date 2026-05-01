@@ -72,22 +72,29 @@ double compute_peak_to_peak(const WaveformSample *samples, size_t n, PhaseId pha
     return vmax - vmin;
 }
 
-/* Population variance, single-pass:
- *   var = E[X^2] - (E[X])^2 */
+/* Population variance, two-pass algorithm:
+ *
+ *   mean = (1/n) * sum(v)
+ *   var  = (1/n) * sum( (v - mean)^2 )
+ *
+ * Two passes are used intentionally. The single-pass "sum of squares
+ * minus square of sum" formulation is numerically unstable when the
+ * mean is large relative to the spread (catastrophic cancellation).
+ * Mains voltages swing to +/- 325 V around an RMS of 230 V, so the
+ * single-pass form gives garbage variance for clean sine inputs. */
 double compute_variance(const WaveformSample *samples, size_t n, PhaseId phase)
 {
     if (samples == NULL || n == 0) return 0.0;
 
-    double sum    = 0.0;
-    double sum_sq = 0.0;
+    double mean = compute_dc_offset(samples, n, phase);
+
+    double sum_sq_dev = 0.0;
     const WaveformSample *end = samples + n;
     for (const WaveformSample *p = samples; p < end; ++p) {
-        double v = sample_voltage(p, phase);
-        sum    += v;
-        sum_sq += v * v;
+        double dev = sample_voltage(p, phase) - mean;
+        sum_sq_dev += dev * dev;
     }
-    double mean = sum / (double)n;
-    return (sum_sq / (double)n) - (mean * mean);
+    return sum_sq_dev / (double)n;
 }
 
 double compute_std_dev(const WaveformSample *samples, size_t n, PhaseId phase)
