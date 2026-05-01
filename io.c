@@ -31,7 +31,13 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
     char buf[LINE_BUF_SIZE];
     size_t i = 0;
 
-    /* TODO: this also tries to parse the header row as data. */
+    /* Discard the CSV header row before parsing data. */
+    if (fgets(buf, sizeof(buf), f) == NULL) {
+        free(samples);
+        fclose(f);
+        return NULL;
+    }
+
     while (i < MAX_SAMPLES && fgets(buf, sizeof(buf), f)) {
         WaveformSample *s = samples + i;
         int parsed = sscanf(buf, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf",
