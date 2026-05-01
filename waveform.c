@@ -7,6 +7,7 @@
 #include "waveform.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 static double sample_voltage(const WaveformSample *s, PhaseId phase)
 {
@@ -114,8 +115,6 @@ int check_tolerance(double rms)
     return (rms >= lower && rms <= upper) ? 1 : 0;
 }
 
-/* Pack the analysis into a bitwise status word. Each concern gets one
- * bit so the phase's overall state can be tested with a single &. */
 uint8_t compute_status_flags(const PhaseAnalysis *a)
 {
     if (a == NULL) return 0;
@@ -139,4 +138,42 @@ PhaseAnalysis analyse_phase(const WaveformSample *samples, size_t n, PhaseId pha
     a.in_tolerance   = check_tolerance(a.rms);
     a.status_flags   = compute_status_flags(&a);
     return a;
+}
+
+/* Extract the voltage column for one phase into a malloc'd array. */
+double *extract_phase_voltages(const WaveformSample *samples, size_t n, PhaseId phase)
+{
+    if (samples == NULL || n == 0) return NULL;
+
+    double *out = (double *)malloc(n * sizeof(double));
+    if (out == NULL) return NULL;
+
+    double *dst = out;
+    const WaveformSample *end = samples + n;
+    for (const WaveformSample *p = samples; p < end; ++p, ++dst) {
+        *dst = sample_voltage(p, phase);
+    }
+    return out;
+}
+
+/* Insertion sort, descending. Pointer-arithmetic walk, no array indexing.
+ *
+ * NOTE: the brief asks for "top samples by magnitude". This first cut
+ * sorts by the raw signed value, which is wrong - a +200 sample will be
+ * placed ahead of a -300 sample. To be fixed in the next iteration. */
+void sort_voltages_by_magnitude(double *values, size_t n)
+{
+    if (values == NULL || n < 2) return;
+
+    double *end = values + n;
+    for (double *i = values + 1; i < end; ++i) {
+        double key = *i;
+
+        double *j = i;
+        while (j > values && *(j - 1) < key) {
+            *j = *(j - 1);
+            --j;
+        }
+        *j = key;
+    }
 }

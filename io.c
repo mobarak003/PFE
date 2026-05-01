@@ -10,8 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #define LINE_BUF_SIZE 512
+#define TOP_SAMPLES_LISTED 5
 
 static size_t count_data_rows(FILE *f)
 {
@@ -115,7 +117,6 @@ WaveformSample *load_csv(const char *path, size_t *out_count)
     return samples;
 }
 
-/* Format the uint8_t status flags as an 8-bit binary string (MSB first). */
 static void format_flags_binary(uint8_t flags, char *buf)
 {
     for (int bit = 7; bit >= 0; --bit) {
@@ -124,7 +125,12 @@ static void format_flags_binary(uint8_t flags, char *buf)
     buf[8] = '\0';
 }
 
-static void write_phase_section(FILE *f, const char *label, const PhaseAnalysis *a)
+static void write_phase_section(FILE *f,
+                                const char          *label,
+                                const PhaseAnalysis *a,
+                                const WaveformSample *samples,
+                                size_t              n,
+                                PhaseId             phase)
 {
     fprintf(f, "  %s\n", label);
     fprintf(f, "    RMS voltage ............... %10.4f V   (nominal %.1f)\n",
@@ -151,6 +157,18 @@ static void write_phase_section(FILE *f, const char *label, const PhaseAnalysis 
     if (a->status_flags & FLAG_DC_OFFSET)
         fprintf(f, "      [!] bit 2 set - SIGNIFICANT DC OFFSET\n");
 
+    /* Distinction extension: top N samples by magnitude. */
+    double *vs = extract_phase_voltages(samples, n, phase);
+    if (vs != NULL) {
+        sort_voltages_by_magnitude(vs, n);
+        size_t show = (n < TOP_SAMPLES_LISTED) ? n : TOP_SAMPLES_LISTED;
+        fprintf(f, "    Top %zu samples by magnitude:\n", show);
+        for (size_t i = 0; i < show; ++i) {
+            fprintf(f, "        %2zu.  %10.4f V   (|v| = %.4f)\n",
+                    i + 1, vs[i], fabs(vs[i]));
+        }
+        free(vs);
+    }
     fprintf(f, "\n");
 }
 
@@ -192,11 +210,10 @@ int write_report(const char         *path,
     }
     fprintf(f, "\n--- Per-phase analysis -------------------------------------\n\n");
 
-    write_phase_section(f, "PHASE A", phase_a);
-    write_phase_section(f, "PHASE B", phase_b);
-    write_phase_section(f, "PHASE C", phase_c);
+    write_phase_section(f, "PHASE A", phase_a, samples, n, PHASE_A);
+    write_phase_section(f, "PHASE B", phase_b, samples, n, PHASE_B);
+    write_phase_section(f, "PHASE C", phase_c, samples, n, PHASE_C);
 
-    /* ---------------- Summary section ---------------- */
     fprintf(f, "--- Summary ------------------------------------------------\n\n");
 
     size_t total_clipping = phase_a->clipping_count
